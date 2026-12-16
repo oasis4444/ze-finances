@@ -622,7 +622,10 @@ function vAccueil(){
   const over=al.find(a=>a[0]==='bad');if(over)tip='Réduire les catégories en dépassement : '+over[1].replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&#39;/g,"'");
   else if(top&&st.inc&&top[1]>st.inc*.3)tip=`La catégorie « ${CATS[top[0]]?.[0]} » représente ${Math.round(top[1]/st.inc*100)} % des revenus : c'est le premier levier d'économie.`;
   else if(capa>st.sav&&capa>0)tip=`Votre capacité d'épargne moyenne est de ${fmt(capa)}/mois : vous pourriez épargner ${fmt(capa-Math.max(0,st.sav))} de plus.`;
-  return topbar('Tableau de bord',syncBadge())+banner+`
+  let monthHint='';
+  if(!st.inc&&!st.exp&&!st.sav&&!isEmpty){const ms2=[...list('incomes'),...list('expenses'),...list('savings')].map(x=>ym(x.date)).filter(Boolean).sort();const last=ms2.filter(x=>x<ui.month).pop()||ms2.pop();
+    if(last&&last!==ui.month)monthHint=`<div class="banner">${ic('info','width=20 height=20')}<span class="grow">Aucune opération en ${mName(ui.month)}. Vos dernières opérations sont en ${mName(last)}.</span><button class="btn sm" data-act="gomonth" data-m="${last}">Voir ${mName(last)}</button></div>`}
+  return topbar('Tableau de bord',syncBadge())+banner+monthHint+`
   <div class="hero"><div class="logo">${logoHTML()}</div><div><h2>Z&amp;E</h2><p>${esc(cfg().tagline||'')}</p></div>
     <div class="who">${avatar('z')} ${esc(nm('z'))} <span style="opacity:.7">♥</span> ${avatar('e')} ${esc(nm('e'))}</div></div>
   ${isEmpty?`<div class="card" style="margin-bottom:16px">${emptyBox('🌱','Bienvenue dans Z&E !','Commencez par ajouter un revenu, une dépense ou votre premier projet (terrain, maison…).',`<div class="chips" style="justify-content:center"><button class="btn" data-act="add" data-t="incomes">${ic('plus')}Revenu</button><button class="btn ghost" data-act="add" data-t="goals">${ic('target')}Projet</button><button class="btn ghost" data-act="demo">${ic('spark')}Voir un exemple</button></div>`)}</div>`:''}
@@ -1171,6 +1174,7 @@ document.addEventListener('click',async e=>{
   if(!t)return;const a=t.dataset.act;
   if(['fcat','fscope','simgoal','target','budget','name','role','tagline','c1','c2','photo','restore','simextra','simcut'].includes(a))return;
   if(t.tagName==='A'&&t.getAttribute('href')==='#')e.preventDefault();
+  if(a==='gomonth'){ui.month=t.dataset.m;render()}
   if(a==='mprev'){ui.month=addM(ui.month,-1);render()}
   if(a==='mnext'){ui.month=addM(ui.month,1);render()}
   if(a==='setme'){ui.me=t.dataset.m;LS.set('ze-me',ui.me);LS.set('ze-me-set',true);render()}

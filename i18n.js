@@ -545,6 +545,8 @@
     ['{a} : {b}', '{a}: {b}', '{a}: {b}'],
     ['{a} · {b} élément(s)', '{a} · {b} item(s)', '{a} · zavatra {b}'],
     ['Restaurer la copie du {a} ({b} éléments) ? Les éléments seront ajoutés (ou remplacés s’ils existent déjà). Rien ne sera effacé.', 'Restore the copy from {a} ({b} items)? Items will be added (or replaced if they already exist). Nothing will be deleted.', 'Haverina ve ny kopia tamin\'ny {a} (zavatra {b})? Hampiana (na hosoloina raha efa misy) ireo zavatra ireo. Tsy hisy ho voafafa.'],
+    ['Aucune opération en {a}. Vos dernières opérations sont en {b}.', 'No transactions in {a}. Your latest transactions are in {b}.', 'Tsy misy asa natao tamin\'ny {a}. Tamin\'ny {b} ny asa farany natao.'],
+    ['Voir {a}', 'See {a}', 'Jereo {a}'],
     ['{a} dépensés', '{a} spent', '{a} lany'],
     ['{a}/mois', '{a}/month', '{a}/volana'],
     ['(≈ {a}/mois)', '(≈ {a}/month)', '(≈ {a}/volana)'],
