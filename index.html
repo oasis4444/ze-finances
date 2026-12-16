@@ -387,7 +387,7 @@ const cfg=()=>S.cfg;
 const nm=m=>m==='c'?'Commun':(cfg().names?.[m]||m.toUpperCase());
 const saveLocal=()=>{if(mode==='local'&&!window.ZE_FIREBASE?.apiKey)LS.set('ze-data',{incomes:S.incomes,expenses:S.expenses,savings:S.savings,goals:S.goals,trades:S.trades,cfg:S.cfg,photos:S.photos})};
 
-let rT=0; const render=()=>{cancelAnimationFrame(rT);rT=requestAnimationFrame(draw)};
+let rT=0; const render=()=>{cancelAnimationFrame(rT);rT=requestAnimationFrame(()=>{draw();if(typeof maybeAutoBackup==='function'&&(mode!=='cloud'||authState==='in'))maybeAutoBackup()})};
 
 /* écriture */
 const queues={};
@@ -781,6 +781,7 @@ function vReglages(){
     <div class="chips"><button class="btn" data-act="xlsx">${ic('dl')}Excel (.xlsx)</button><button class="btn ghost" data-act="pdf">${ic('dl')}Rapport PDF du mois</button><button class="btn ghost" data-act="backup">${ic('dl')}Sauvegarde complète (.json)</button>
     <label class="btn ghost filebtn">Restaurer une sauvegarde<input type="file" accept=".json,application/json" data-act="restore"></label></div>
     <p class="small muted" style="margin-top:12px">${mode==='cloud'?'✅ Vos données sont enregistrées en ligne et partagées entre vos deux comptes. Faites quand même une sauvegarde .json de temps en temps.':'⚠️ Les données sont enregistrées uniquement sur cet appareil. Faites des sauvegardes régulières.'}</p></div>
+   ${backupCard()}
    <div class="card"><div class="hd"><h3>${ic('info','width=18 height=18')} Compte & synchronisation</h3></div>
     <p>${syncBadge()}</p>
     ${mode==='cloud'&&currentUser?`<p class="small">Connecté : <b>${esc(currentUser.email)}</b></p><div class="chips" style="margin-bottom:10px"><button class="btn sm ghost" data-act="chpass">Changer le mot de passe</button><button class="btn sm ghost" data-act="logout">Se déconnecter</button></div>`:''}
@@ -1092,15 +1093,55 @@ async function exportPdf(){
 function backup(){saveFile(`ZE-sauvegarde-${today()}.json`,JSON.stringify({app:'Z&E',version:1,date:today(),incomes:S.incomes,expenses:S.expenses,savings:S.savings,goals:S.goals,trades:S.trades,cfg:S.cfg,photos:S.photos},null,1))}
 async function restore(file){
   try{const j=JSON.parse(await file.text());if(j.app!=='Z&E')throw 0;
-    if(!await confirmBox('Restaurer cette sauvegarde ? Les éléments seront ajoutés (ou remplacés s’ils existent déjà).','Restaurer'))return;
-    for(const c of COLS)for(const o of Object.values(j[c]||{}))await put(c,o);
-    if(j.cfg)saveCfg({...DEF_CFG,...j.cfg});if(j.photos)savePhotos(j.photos);toast('Sauvegarde restaurée ✓');
+    if(!await confirmBox('Restaurer cette sauvegarde ? Les éléments seront ajoutés (ou remplacés s’ils existent déjà). Rien ne sera effacé.','Restaurer'))return;
+    await restoreData(j);
   }catch(e){toast('Fichier de sauvegarde invalide')}
 }
 function resizeImg(file,size=320){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');const s=Math.min(im.width,im.height);c.width=c.height=size;
   c.getContext('2d').drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,size,size);res(c.toDataURL('image/jpeg',.82))};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(file)})}
+/* ============ Sauvegardes automatiques (sur l'appareil) ============ */
+const ABK={_db:null,
+  open(){return this._db||(this._db=new Promise((res,rej)=>{try{const r=indexedDB.open('ze-backups',1);r.onupgradeneeded=()=>r.result.createObjectStore('snaps',{keyPath:'key'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}}))},
+  async all(){const d=await this.open();return new Promise(res=>{const q=d.transaction('snaps').objectStore('snaps').getAll();q.onsuccess=()=>res((q.result||[]).sort((a,b)=>b.at-a.at));q.onerror=()=>res([])})},
+  async get(k){const d=await this.open();return new Promise(res=>{const q=d.transaction('snaps').objectStore('snaps').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)})},
+  async put(v){const d=await this.open();return new Promise(res=>{const t=d.transaction('snaps','readwrite');t.objectStore('snaps').put(v);t.oncomplete=res;t.onerror=res})},
+  async del(k){const d=await this.open();return new Promise(res=>{const t=d.transaction('snaps','readwrite');t.objectStore('snaps').delete(k);t.oncomplete=res;t.onerror=res})}};
+const snapData=()=>JSON.parse(JSON.stringify({app:'Z&E',version:1,date:today(),...Object.fromEntries(COLS.map(c=>[c,S[c]||{}])),cfg:S.cfg,photos:S.photos}));
+const snapCount=j=>COLS.reduce((a,c)=>a+Object.keys(j[c]||{}).length,0);
+let abkList=null,abkDone=false;
+async function autoBackup(reason='auto'){
+  try{const data=snapData();const n=snapCount(data);if(!n)return false;
+    const key=reason==='auto'?'auto-'+today():reason+'-'+Date.now();
+    if(reason==='auto'&&await ABK.get(key))return false; // une seule copie par jour : la première, avant toute modification du jour
+    await ABK.put({key,reason,at:Date.now(),n,data});
+    const all=await ABK.all();const autos=all.filter(x=>x.reason==='auto'),manual=all.filter(x=>x.reason!=='auto');
+    for(const x of autos.slice(30))await ABK.del(x.key);for(const x of manual.slice(10))await ABK.del(x.key);
+    abkList=null;return true}catch(e){console.warn('backup',e);return false}
+}
+function maybeAutoBackup(){if(abkDone)return;const ready=mode==='cloud'?COLS.every(c=>cloudLoaded.has(c)):true;if(!ready)return;abkDone=true;setTimeout(()=>autoBackup('auto').then(()=>{if(ui.view==='reglages')render()}),2500)}
+async function restoreData(j){
+  await autoBackup('avant-restauration');
+  for(const c of COLS)for(const o of Object.values(j[c]||{}))put(c,o);
+  if(j.cfg)saveCfg({...DEF_CFG,...S.cfg,...j.cfg});if(j.photos&&Object.keys(j.photos).length)savePhotos({...S.photos,...j.photos});
+  toast('Sauvegarde restaurée ✓');
+}
+function backupCard(){
+  if(abkList===null){abkList=[];ABK.all().then(l=>{abkList=l;if(ui.view==='reglages')render()}).catch(()=>{abkList=[]})}
+  const counts=[['incomes','Revenus'],['expenses','Dépenses'],['savings','Épargne'],['goals','Projets'],['trades','Varotra']].map(([c,l])=>`<span class="tag">${l} : ${Object.keys(S[c]||{}).length}</span>`).join(' ');
+  const lab=r=>r==='auto'?'Automatique':r==='avant-effacement'?'Avant effacement':r==='avant-restauration'?'Avant restauration':'Manuelle';
+  return `<div class="card span2"><div class="hd"><h3>🛡️ Protection des données</h3><button class="btn sm ghost" data-act="snapnow">${ic('plus')}Sauvegarder maintenant</button></div>
+    <p class="small" style="margin-top:0">Vos données actuelles : ${counts}</p>
+    <p class="small muted">Les mises à jour de l'application ne touchent jamais vos données. En plus, une copie est gardée automatiquement chaque jour sur cet appareil (30 derniers jours).</p>
+    <div class="rows">${abkList.length?abkList.slice(0,12).map(x=>`<div class="row"><span class="em">🗂️</span><div class="t"><b>${new Date(x.at).toLocaleString(window.ZEI18N?.lang==='en'?'en-GB':'fr-FR',{dateStyle:'medium',timeStyle:'short'})}</b><span>${lab(x.reason)} · ${x.n} élément(s)</span></div>
+      <button class="btn sm ghost" data-act="snaprestore" data-k="${esc(x.key)}">Restaurer</button><button class="btn sm ghost" data-act="snapdl" data-k="${esc(x.key)}" title="Télécharger">${ic('dl')}</button></div>`).join(''):'<p class="small muted">La première copie automatique sera faite dans quelques secondes.</p>'}</div></div>`;
+}
+function confirmType(msg,word,okLabel){return new Promise(res=>{const o=modal('Confirmation',`<p>${msg}</p><p class="small">Pour confirmer, écrivez <b class="nt">${word}</b> :</p><input class="inp nt" id="ctype" autocomplete="off">`,{foot:`<button class="btn ghost" data-no>Annuler</button><button class="btn danger" data-yes disabled>${okLabel}</button>`});
+  const i=o.querySelector('#ctype'),y=o.querySelector('[data-yes]');i.oninput=()=>{y.disabled=i.value.trim().toUpperCase()!==word};setTimeout(()=>i.focus(),50);
+  o.querySelector('[data-no]').onclick=()=>{o.remove();res(false)};y.onclick=()=>{o.remove();res(true)}})}
+
 async function wipe(){
-  if(!await confirmBox('Effacer <b>toutes</b> les données (revenus, dépenses, épargne, projets) ? Cette action est définitive. Pensez à faire une sauvegarde avant.','Tout effacer'))return;
+  if(!await confirmType('Effacer <b>toutes</b> les données (revenus, dépenses, épargne, projets, varotra) ? Une copie de sécurité sera gardée sur cet appareil.','EFFACER','Tout effacer'))return;
+  await autoBackup('avant-effacement');
   for(const c of COLS)for(const id of Object.keys(S[c]))await del(c,id);toast('Données effacées');
 }
 function demo(){
@@ -1163,6 +1204,9 @@ document.addEventListener('click',async e=>{
   if(a==='reset')resetPass(document.querySelector('#loginForm [name=email]')?.value);
   if(a==='chpass')resetPass(currentUser?.email);
   if(a==='install')installApp();
+  if(a==='snapnow'){if(await autoBackup('manuelle'))toast('Copie de sécurité enregistrée ✓');else toast('Aucune donnée à sauvegarder');render()}
+  if(a==='snaprestore'){const x=await ABK.get(t.dataset.k);if(x&&await confirmBox(`Restaurer la copie du ${new Date(x.at).toLocaleString()} (${x.n} éléments) ? Les éléments seront ajoutés (ou remplacés s’ils existent déjà). Rien ne sera effacé.`,'Restaurer'))restoreData(x.data)}
+  if(a==='snapdl'){const x=await ABK.get(t.dataset.k);if(x)saveFile(`ZE-copie-${new Date(x.at).toISOString().slice(0,16).replace(':','h')}.json`,JSON.stringify(x.data,null,1))}
   if(a==='xlsx')exportXlsx();if(a==='pdf')exportPdf();if(a==='backup')backup();if(a==='wipe')wipe();
 });
 document.addEventListener('submit',e=>{if(e.target.id!=='loginForm')return;e.preventDefault();const f=new FormData(e.target);LS.set('ze-last-email',f.get('email'));if(loginMode==='up')signup(f.get('email'),f.get('pass'),f.get('pass2'));else login(f.get('email'),f.get('pass'))});
